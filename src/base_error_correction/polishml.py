@@ -70,6 +70,10 @@ class StageTracker:
             f"(+{(self.peak_rss - self.start_rss) / mb:.1f} MB)"
         )
 
+import psutil
+def mem(tag):
+    print(f"[mem] {tag}: {psutil.Process().memory_info().rss/2**20:.0f} MB", flush=True)
+
 def main():
     parser = argparse.ArgumentParser(prog="base-correct", description=__doc__)
     parser.add_argument(
@@ -121,7 +125,7 @@ def main():
     bam_paths = {}
 
     # t0 = time.perf_counter()
-    with StageTracker("feature extraction + prediction + correction"):
+    with StageTracker("feature extraction + prediction"):
         if not args.illumina_bam and not args.ont_bam and not args.aligner:
             parser.error("at least one of --illumina-bam / --ont-bam is required")
 
@@ -169,7 +173,7 @@ def main():
             ont_bam=bam_paths["ont"],
         )
 
-        corrected = correct_assemblies(
+    corrected = correct_assemblies(
             predictions,
             bam_paths,
             args.assembly_fasta,

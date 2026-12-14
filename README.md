@@ -12,12 +12,12 @@ cd <folder-name>
 ```
 
 ```bash
-conda create -n genpolish -c conda-forge -c bioconda \
+conda create -n <conda-env-name> -c conda-forge -c bioconda \
   python=3.10 bwa minimap2 samtools
 ```
 
 ```bash
-conda activate genpolish
+conda activate <conda-env-name>
 ```
 
 Install the package in editable mode

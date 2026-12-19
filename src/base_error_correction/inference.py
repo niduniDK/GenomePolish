@@ -9,6 +9,7 @@ import pysam
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from concurrent.futures import ProcessPoolExecutor
+import time
 
 from .aligner import Aligner
 # from .utils.extract_illumina_features import extract_illumina_features
@@ -296,8 +297,14 @@ def build_feature_table(illumina_bam, ont_bam, assembly_fasta, output_csv=None):
     #     0.0
     # )
 
+    t = time.perf_counter()
     feats = extract_all({"illumina": illumina_bam, "ont": ont_bam})
+    print(f"[extract_all] {time.perf_counter() - t:.1f}s"); t = time.perf_counter()
     sequence = build_sequence_feature_table(assembly_fasta)
+    print(f"[sequence features] {time.perf_counter() - t:.1f}s"); t = time.perf_counter()
+
+    # feats = extract_all({"illumina": illumina_bam, "ont": ont_bam})
+    # sequence = build_sequence_feature_table(assembly_fasta)
     key = ["contig", "position"]
     N = len(sequence)
     col = {c: i for i, c in enumerate(FEATURE_COLUMNS)}
@@ -323,6 +330,8 @@ def build_feature_table(illumina_bam, ont_bam, assembly_fasta, output_csv=None):
          pd.DataFrame(M, columns=list(FEATURE_COLUMNS), copy=False)],
         axis=1,
     )
+    
+    print(f"[merge] {time.perf_counter() - t:.1f}s")
     del sequence, M
 
     if output_csv is not None:
@@ -338,6 +347,7 @@ class ErrorDetectionModel:
         so = ort.SessionOptions()
         # so.intra_op_num_threads = len(os.sched_getaffinity(0))
         so.intra_op_num_threads = min(len(os.sched_getaffinity(0)), 8)
+        so.add_session_config_entry("session.intra_op.allow_spinning", "0")
         self.session = ort.InferenceSession(model_path, so, providers=providers)
         self.input_name = self.session.get_inputs()[0].name
 

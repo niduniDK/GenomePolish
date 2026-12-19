@@ -11,6 +11,7 @@ import contextlib
 
 import gc, multiprocessing as mp
 
+from .cpu import usable_cpus
 
 _BAMS = {}
 CONSUMES_REF = np.array([1, 0, 1, 1, 0, 0, 0, 1, 1], bool)
@@ -164,7 +165,7 @@ def _default_workers(cap=None):
     return max(1, min(n, cap))
 
 
-def extract_all(bam_paths, chunk=750_000, workers=None, max_workers=None):
+def extract_all(bam_paths, workers=None, max_workers=None):
     """bam_paths: {"illumina": path, "ont": path} -> {"illumina": df, "ont": df}"""
     # workers = workers or len(os.sched_getaffinity(0))
     tasks, tags, cost = [], [], []
@@ -173,15 +174,16 @@ def extract_all(bam_paths, chunk=750_000, workers=None, max_workers=None):
             lengths = {c: b.get_reference_length(c) for c in b.references}
         # BAM file size per assembly base ~ relative work per base for this technology
         weight = os.path.getsize(str(path)) / sum(lengths.values())
+        step = 150_000 if tech == "illumina" else 300_000
         for contig, L in lengths.items():
-            for s in range(0, L, chunk):
-                e = min(s + chunk, L)
+            for s in range(0, L, step):
+                e = min(s + step, L)
                 tasks.append((str(path), contig, s, e))
                 tags.append(tech)
                 cost.append(weight * (e - s))
 
     workers = min(workers or _default_workers(max_workers), len(tasks))
-    print(f"[extract] {len(tasks)} chunks, {workers} workers")
+    print(f"[extract] {workers} workers")
 
     gc.collect(); gc.freeze()
     ctx = _pool_context()

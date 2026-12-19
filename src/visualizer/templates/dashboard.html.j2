@@ -3,12 +3,13 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PolishML — {{ site.contig }} : {{ site.position }}</title>
+<title>GenomePolish</title>
 
 <!-- Plotly (pin versions; swap for local copies if the cluster has no internet) -->
 <script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js"></script>
 
 <link rel="stylesheet" href="dashboard.css">
+<link rel="stylesheet" href="tabs.css">
 </head>
 <body>
 
@@ -17,47 +18,37 @@
   <!-- ======================= HEADER ======================= -->
   <header class="dash-header">
     <div class="brand">
-      <span class="brand-mark">PML</span>
+      <span class="brand-mark">GenomePolish</span>
       <div>
-        <div class="brand-title">PolishML</div>
+        <div class="brand-title">GenomePolish</div>
         <div class="brand-sub">Comparative genome view · {{ site.zoom_bp | default(10) }}px</div>
       </div>
-    </div>
-    <div class="header-right">
-      <span class="contig-range">contig_{{ site.contig }} : {{ "{:,}".format(site.range_start) }} – {{ "{:,}".format(site.range_end) }}</span>
-      {% if site.status %}
-      <span class="status-pill status-{{ site.status_level | default('warn') }}">{{ site.status }}</span>
-      {% endif %}
     </div>
   </header>
 
   <!-- ======================= METRIC CARDS ======================= -->
   <section class="metric-row">
     <div class="metric-card">
-      <div class="metric-index">1</div>
       <div id="metric-assembly-base" class="metric-value base">{{ site.assembly_base }}</div>
       <div class="metric-label">Assembly base</div>
     </div>
     <div class="metric-card">
-      <div class="metric-index">2</div>
       <div id="metric-corrected-base" class="metric-value base accent-green">{{ site.corrected_base }}</div>
       <div class="metric-label">Corrected base</div>
     </div>
     <div class="metric-card">
-      <div class="metric-index">3</div>
       <div id="metric-p-error" class="metric-value accent-cyan">{{ "%.3f"|format(site.p_error) }}</div>
-      <div class="metric-label">p(error) calibrated</div>
+      <div class="metric-label">Calibrated Probability of the Prediction</div>
     </div>
     <div class="metric-card">
-      <div class="metric-index">4</div>
       <div id="metric-decision" class="metric-value accent-amber">{{ site.decision }}</div>
-      <div class="metric-label">Decision (p &lt; {{ site.threshold }})</div>
+      <div class="metric-label">Decision ({{ site.threshold }})</div>
     </div>
   </section>
 
   <!-- ======================= RAW VS POLISHED ======================= -->
   <section class="panel">
-    <h2><span class="dot dot-error"></span> Raw assembly vs polished — whole genome</h2>
+    <h2><span class="dot dot-error"></span> Raw assembly vs polished genome</h2>
     <p class="alignment-help">Use the arrows to move through the contig. Each window loads {{ alignment_window_bases }} bases.</p>
     <form id="location-form" class="location-controls">
       <label>Contig<input id="contig-input" type="text" value="{{ site.contig }}" spellcheck="false"></label>
@@ -82,13 +73,13 @@
     </div>
     {% endfor %}
     <div class="legend">
+      <span><i class="sw sw-base-gap"></i> Gap</span>
+      <span><i class="sw sw-base-unknown"></i> Unknown</span>
+      <span><i class="sw sw-connection"></i> Connection: | match, x changed</span>
       <span><i class="sw sw-base-a"></i> A</span>
       <span><i class="sw sw-base-c"></i> C</span>
       <span><i class="sw sw-base-g"></i> G</span>
       <span><i class="sw sw-base-t"></i> T</span>
-      <span><i class="sw sw-base-gap"></i> Gap</span>
-      <span><i class="sw sw-base-unknown"></i> Unknown</span>
-      <span><i class="sw sw-connection"></i> Connection: | match, x changed</span>
     </div>
     <div class="inline-pileup">
       <h3><span class="dot dot-purple"></span> <span id="read-support-title">Reads at selected base</span></h3>
@@ -114,6 +105,7 @@
         <span>← Pushes correct</span><span>Pushes error →</span>
       </div>
       <div id="shap-chart"></div>
+      <p class="muted">SHAP shows which features moved the model's score. It is not independent biological evidence that a correction is right.</p>
       <div class="shap-footer">
         Base prediction: <span id="shap-base-value">{{ shap.base_value }}</span> &nbsp;|&nbsp; SHAP sum: <span id="shap-sum">{{ shap.shap_sum }}</span>
         &nbsp;|&nbsp; Final p(error): <b id="shap-final-value">{{ shap.final_value }}</b>
@@ -122,8 +114,7 @@
 
     <div class="panel rationale-panel">
       <h2><span class="dot dot-amber"></span> Decision rationale</h2>
-      <p id="rationale-summary">{{ rationale.summary }}</p>
-      <p id="rationale-pileup" class="rationale-pileup">{{ rationale.pileup_argument }}</p>
+      <div id="rationale">Select a base to see its evidence.</div>
     </div>
 
   </section>
@@ -141,6 +132,7 @@
 <script id="alignment-manifest-url" type="application/json">{{ "alignment-manifest.json" | tojson }}</script>
 
 <script src="shap_wasm.js"></script>
+<script src="tabs.js"></script>
 <script src="dashboard.js"></script>
 <script>
   document.addEventListener("DOMContentLoaded", async function () {
@@ -204,8 +196,22 @@
       selectedSite = site;
       selectedShapSite = site;
       zoomRadius = 25;
-      document.getElementById("metric-assembly-base").textContent = site.assembly_base;
-      document.getElementById("metric-corrected-base").textContent = site.corrected_base;
+      
+      const draft = document.getElementById("metric-assembly-base");
+      if (site.inserted) {
+        const word = document.createElement("small");
+        word.className = "after"; word.textContent = "after";
+        draft.replaceChildren(word, Number(site.position).toLocaleString());
+      } else {
+        draft.textContent = site.assembly_base;
+      }
+      draft.classList.toggle("pos", Boolean(site.inserted));
+      draft.nextElementSibling.textContent = site.inserted ? "Insertion position" : "Assembly base";
+      
+      const card = document.getElementById("metric-corrected-base");
+      card.textContent = site.inserted || site.corrected_base;
+      card.nextElementSibling.textContent = site.inserted ? "Inserted sequence (after this base)" : "Corrected base";
+      
       document.getElementById("metric-p-error").textContent = Number(site.p_error).toFixed(3);
       document.getElementById("metric-decision").textContent = site.decision;
       document.getElementById("contig-input").value = site.contig;

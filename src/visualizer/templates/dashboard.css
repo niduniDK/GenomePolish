@@ -22,7 +22,8 @@ body {
   font-size: 14px;
 }
 
-.dash { max-width: 1200px; margin: 0 auto; padding: 20px; }
+/* .dash { max-width: 1200px; margin: 0 auto; padding: 20px; } */
+.dash { max-width: none; margin: 0; padding: 20px 24px; }
 
 /* header */
 .dash-header {

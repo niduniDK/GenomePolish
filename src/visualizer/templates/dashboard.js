@@ -115,6 +115,13 @@
     const selector = document.getElementById(topKSelectorId);
     const topK = selector?.value === "all" ? Infinity : Number(selector?.value || 10);
     renderShapChart(chartId, result.features, topK);
+    global.PolishMLTabs.bindShap(chartId);
+    const axis = document.querySelectorAll(".shap-axis-labels span");
+    const cls = String(result.class || "");
+    if (cls && !["correct", "mismatch", "insertion", "deletion"].includes(cls.toLowerCase())) {
+      axis[0].textContent = `← Pushes against ${cls}`;
+      axis[1].textContent = `Pushes toward ${cls} →`;
+    }
     document.getElementById("shap-sum").textContent = `${result.shap_sum >= 0 ? "+" : ""}${result.shap_sum.toFixed(3)}`;
     document.getElementById("shap-final-value").textContent = Number(result.p_error).toFixed(3);
   }
@@ -159,6 +166,7 @@
   async function renderReadSupport(site, showAll = false) {
     const token = ++readToken;
     let reads;
+    let data;
     try {
       const query = new URLSearchParams({
         contig: site.contig,
@@ -166,60 +174,44 @@
       });
       const res = await fetch(`/api/pileup?${query.toString()}`, { cache: "no-store" });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      reads = await res.json();
+      data = await res.json();
+      reads = data.reads || [];
     } catch (err) {
       if (token === readToken) { readSummary.textContent = ""; readList.textContent = `Reads unavailable: ${err.message}`; }
       return;
     }
     if (token !== readToken) return;
 
-    document.getElementById("read-support-title").textContent =
-      `Pileup at position ${Number(site.position).toLocaleString()}`;
+    document.getElementById("read-support-title").textContent = `Pileup at position ${Number(site.position).toLocaleString()}`;
+    global.PolishMLTabs.evidence(site, data);
+    readSummary.textContent = `${reads.length} reads aligned`;
+    if (!reads.length) { readList.textContent = "No reads at this position."; return; }
 
-    const counts = {};
-    reads.forEach((r) => { counts[r.base] = (counts[r.base] || 0) + 1; });
-    const parts = Object.entries(counts).sort((a, b) => b[1] - a[1])
-      .map(([b, n]) => `${n} ${b}`).join(" vs ");
-    readSummary.textContent = `${reads.length} reads aligned — ${parts}`;
-    if (!reads.length) {
-      document.getElementById("rationale-summary").textContent = `The model predicts ${site.decision} at ${site.contig}:${site.position} with error confidence ${Number(site.p_error).toFixed(3)}. The draft base is ${site.assembly_base} and the corrected base is ${site.corrected_base}.`;
-      document.getElementById("rationale-pileup").textContent =
-        `Pileup argument at ${site.contig}:${site.position}: no usable reads were found.`;
-      readList.textContent = "No reads at this position.";
-      return;
-    }
-    const support = Object.entries(counts)
-      .sort((a, b) => b[1] - a[1])
-      .map(([base, count]) => `${base}: ${count} (${(count / reads.length * 100).toFixed(1)}%)`)
-      .join(", ");
-    const meanMq = reads.reduce((sum, read) => sum + Number(read.mq || 0), 0) / reads.length;
-    const reverse = reads.filter((read) => read.strand === "-").length;
-    const strandBias = Math.abs(reads.length - (reverse * 2)) / reads.length;
-    document.getElementById("rationale-pileup").textContent =
-      `Pileup argument at ${site.contig}:${site.position}: depth ${reads.length}; ${support}; mean MAPQ ${meanMq.toFixed(1)}; strand bias ${strandBias.toFixed(3)}.`;
-    document.getElementById("rationale-summary").textContent = `The model predicts ${site.decision} at ${site.contig}:${site.position} with error confidence ${Number(site.p_error).toFixed(3)}. The draft base is ${site.assembly_base} and the corrected base is ${site.corrected_base}.`;
-
-    reads.sort((a, b) => (b.base === site.corrected_base) - (a.base === site.corrected_base)
-                          || a.base.localeCompare(b.base));
+    // reads.sort((a, b) => (b.base === site.corrected_base) - (a.base === site.corrected_base)
+    //                       || a.base.localeCompare(b.base));
+    reads.sort((a, b) => (b.base !== site.assembly_base) - (a.base !== site.assembly_base) || a.base.localeCompare(b.base));
     const shown = showAll ? reads : reads.slice(0, 12);
 
-    readList.replaceChildren(...shown.map((r) => {
-      const row = el("div", "read-row");
-      row.append(
-        el("span", "read-off", r.offset),
-        el("span", `read-base base-${r.base}`, r.base),
-        el("span", "read-strand", r.strand),
-        el("span", "read-bq", `BQ ${r.bq}`),
-        (() => {
-          const bar = el("span", "read-bar");
-          const filled = Math.round((Math.min(r.bq, 60) / 60) * 20);
-          for (let i = 0; i < 20; i++) bar.append(el("i", i < filled ? `on on-${r.base}` : ""));
-          return bar;
-        })(),
-        el("span", "read-mq", `MQ ${r.mq}`),
-      );
-      return row;
-    }));
+    // readList.replaceChildren(...shown.map((r) => {
+    //   const row = el("div", "read-row");
+    //   row.append(
+    //     el("span", "read-off", r.offset),
+    //     el("span", `read-base ${r.base === site.assembly_base ? "ok" : "dev"}`, r.base),
+    //     el("span", "read-strand", r.strand),
+    //     el("span", "read-bq", `BQ ${r.bq}`),
+    //     (() => {
+    //       const bar = el("span", "read-bar");
+    //       const filled = Math.round((Math.min(r.bq, 60) / 60) * 20);
+    //       for (let i = 0; i < 20; i++) bar.append(el("i", i < filled ? "on" : ""));
+    //       return bar;
+    //     })(),
+    //     el("span", "read-mq", `MQ ${r.mq}`),
+    //     el("span", "read-flags", [r.indel > 0 && "ins", (r.indel < 0 || r.base === "-") && "del", r.clipped && "soft-clip"].filter(Boolean).join(", ")),
+    //   );
+    //   return row;
+    // }));
+
+    readList.replaceChildren(global.PolishMLTabs.matrix(site, data, shown));
 
     if (!showAll && reads.length > shown.length) {
       const more = el("button", "read-more", `…${reads.length - shown.length} more reads`);
@@ -279,28 +271,46 @@
       let loadedChunkData = null;
       let focusRange = null;
 
-      const updateAlignmentFocus = () => {
-        rows.forEach((row) => {
-          const window = row.content.firstElementChild;
-          if (!window) return;
-          const cells = [...window.children];
-          const visibleCells = cells.filter((cell) => {
-            const position = Number(cell.dataset.position);
-            if (!Number.isFinite(position)) return true;
-            const visible = !focusRange || (position >= focusRange.start && position <= focusRange.end);
-            cell.classList.toggle("alignment-focus-hidden", !visible);
-            return visible;
-          });
-          const columnCount = focusRange
-            ? Math.min(256, Math.max(1, visibleCells.length))
-            : Math.min(256, Math.max(1, cells.length));
-          window.style.gridTemplateColumns = `repeat(${columnCount}, minmax(0, 1fr))`;
-        });
-      };
+      // const slider = el("input", "genome-slider");
+      // slider.type = "range"; slider.min = 1; slider.max = contig.length; slider.value = 1;
+      // positionOutput.before(slider);
+      // let wanted = null, sliding = false;
+      // slider.addEventListener("input", async () => {
+      //   wanted = Number(slider.value);
+      //   if (sliding) return;
+      //   sliding = true;
+      //   while (wanted !== null) {
+      //     const pos = wanted; wanted = null;
+      //     await renderChunk(Math.floor((pos - 1) / manifest.chunkBases));
+      //     off = Math.max(0, loadedChunkData.pos.indexOf(pos));
+      //     apply();
+      //   }
+      //   sliding = false;
+      // });
 
-      const updateNavigation = () => {
-        previousButton.disabled = currentChunk <= 0;
-        nextButton.disabled = currentChunk >= contig.chunks.length - 1;
+      let off = 0, span = 100, selected = null;
+      const total = () => rows[0].content.firstElementChild.children.length;
+      const apply = () => {
+        off = Math.max(0, Math.min(off, total() - span));
+        let shown = [];
+        rows.forEach((row) => {
+          const grid = row.content.firstElementChild;
+          const cells = [...grid.children];
+          cells.forEach((cell, i) => cell.classList.toggle("alignment-focus-hidden", i < off || i >= off + span));
+          grid.style.gridTemplateColumns = `repeat(${Math.min(span, cells.length)}, minmax(0, 1fr))`;
+          if (row === raw) shown = cells.slice(off, off + span);
+        });
+        global.PolishMLTabs.decorate(container, shown, selected);
+        const ps = shown.map((c) => Number(c.dataset.position)).filter(Boolean);
+        if (ps.length) {
+          // if (!sliding) slider.value = ps[0];
+          positionOutput.textContent = `${ps[0].toLocaleString()}–${ps.at(-1).toLocaleString()}`;
+          global.dispatchEvent(new CustomEvent("polishml:alignment-window-changed", {
+            detail: { contig: contig.contig, start: ps[0], end: ps.at(-1), window: Math.floor((ps[0] - 1) / 256) + 1 },
+          }));
+        }
+        previousButton.disabled = currentChunk <= 0 && off <= 0;
+        nextButton.disabled = currentChunk >= contig.chunks.length - 1 && off + span >= total();
       };
 
       const renderChunk = async (chunkIndex) => {
@@ -346,7 +356,8 @@
                 : base === "-" ? "base-gap" : "base-unknown";
               const statusClass = flags[index] ? (row === raw ? "error" : "applied") : "plain";
               cell.className = `base-cell ${baseClass} ${statusClass}`;
-              cell.dataset.position = chunk.start + index + 1;
+              if (chunk.pos[index]) cell.dataset.position = chunk.pos[index];
+              cell.dataset.status = chunk.status[index];
               cell.setAttribute("aria-label", `${row === raw ? "Raw" : "Corrected"} base ${base}`);
               cell.title = base;
               const site = metadata[index];
@@ -370,62 +381,61 @@
           }
           row.content.replaceChildren(window);
         });
-        updateAlignmentFocus();
         loadedChunk = chunkIndex;
         currentChunk = chunkIndex;
-        const windowLength = Math.max(rawBases.length, correctedBases.length);
-        const windowEnd = Math.min(chunk.start + windowLength, contig.length);
-        positionOutput.textContent = `${(chunk.start + 1).toLocaleString()}–${windowEnd.toLocaleString()}`;
-        global.dispatchEvent(new CustomEvent("polishml:alignment-window-changed", {
-          detail: { contig: contig.contig, start: chunk.start + 1, end: windowEnd, window: Math.floor(chunk.start / 256) + 1 },
-        }));
-        updateNavigation();
+        off = 0;
+        apply();
       };
 
-      const moveToChunk = async (delta) => {
-        const nextChunk = Math.max(0, Math.min(contig.chunks.length - 1, currentChunk + delta));
-        if (nextChunk === currentChunk) return;
-        previousButton.disabled = true;
-        nextButton.disabled = true;
-        try {
-          await renderChunk(nextChunk);
-        } finally {
-          updateNavigation();
-        }
+      const pan = async (dir) => {
+        if (dir > 0 && off + span >= total()) {
+          if (currentChunk < contig.chunks.length - 1) await renderChunk(currentChunk + 1);
+        } else if (dir < 0 && off <= 0) {
+          if (currentChunk > 0) { await renderChunk(currentChunk - 1); off = total() - span; apply(); }
+        } else { off += dir * span; apply(); }
+      };
+      const centre = (position) => {
+        const i = loadedChunkData.pos.indexOf(position);
+        if (i >= 0) off = i - Math.floor(span / 2);
+        apply();
+        return i;
       };
 
-      previousButton.addEventListener("click", () => void moveToChunk(-1));
-      nextButton.addEventListener("click", () => void moveToChunk(1));
+      let carry = 0, busy = false;
+      global.PolishMLTabs.scrollable(container, async (f) => {
+        carry += f * span;
+        const k = Math.trunc(carry);
+        if (!k || busy) return;
+        carry -= k;
+        if ((k > 0 && off + span >= total()) || (k < 0 && off <= 0)) {
+          busy = true;
+          try { await pan(Math.sign(k)); } finally { busy = false; }
+        } else { off += k; apply(); }
+      });
+
+      previousButton.addEventListener("click", () => void pan(-1));
+      nextButton.addEventListener("click", () => void pan(1));
       global.addEventListener("polishml:base-selected", (event) => {
+        if (event.detail.contig !== contig.contig) return;
+        selected = Number(event.detail.position);
         container.querySelectorAll(".selected-base").forEach((cell) => cell.classList.remove("selected-base"));
-        container.querySelectorAll(`[data-position="${event.detail.position}"]`).forEach((cell) => cell.classList.add("selected-base"));
+        container.querySelectorAll(`[data-position="${selected}"]`).forEach((cell) => cell.classList.add("selected-base"));
+        apply();
       });
       global.addEventListener("polishml:alignment-focus", (event) => {
-        if (event.detail.contig !== contig.contig) return;
-        focusRange = { start: Number(event.detail.start), end: Number(event.detail.end) };
-        updateAlignmentFocus();
+        const { contig: name, start, end } = event.detail;
+        if (name !== contig.contig) return;
+        span = Math.max(10, Math.min(256, end - start + 1));
+        centre(Math.round((Number(start) + Number(end)) / 2));
       });
       global.addEventListener("polishml:location-requested", async (event) => {
         const request = event.detail;
         if (request.contig !== contig.contig) return;
-        const requestedWindow = Number(request.window);
-        const requestedPosition = Number(request.position);
-        const targetPosition = Number.isFinite(requestedPosition) && requestedPosition > 0
-          ? requestedPosition
-          : Math.max(1, (requestedWindow - 1) * 256 + 1);
-        const chunkIndex = Math.min(
-          contig.chunks.length - 1,
-          Math.max(0, Math.floor((targetPosition - 1) / manifest.chunkBases)),
-        );
-        await renderChunk(Math.max(0, chunkIndex));
-        const metadata = Array.isArray(loadedChunkData?.metadata) ? loadedChunkData.metadata : [];
-        const metadataIndex = targetPosition - loadedChunkData.start - 1;
-        const site = metadata[metadataIndex];
-        if (site) {
-          global.dispatchEvent(new CustomEvent("polishml:base-selected", {
-            detail: { ...site, contig: contig.contig },
-          }));
-        }
+        const asked = Number(request.position);
+        const target = Math.min(contig.length, asked > 0 ? asked : (Math.max(1, Number(request.window)) - 1) * 256 + 1);
+        await renderChunk(Math.floor((target - 1) / manifest.chunkBases));
+        const site = loadedChunkData.metadata[centre(target)];
+        if (site) global.dispatchEvent(new CustomEvent("polishml:base-selected", { detail: { ...site, contig: contig.contig } }));
       });
       await renderChunk(0);
     }

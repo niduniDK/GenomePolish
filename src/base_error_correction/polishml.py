@@ -18,6 +18,7 @@ from .aligner import Aligner, get_alignments
 from visualizer.feature_contribution import onnx_to_tree_dict
 from visualizer.visualize import render_dashboard, start_dashboard_server
 from visualizer.feature_contribution import MulticlassShap
+from visualizer.prediction_adapters import PredictionFacade
 
 
 # from jinja2 import Environment, FileSystemLoader
@@ -114,10 +115,17 @@ def main():
         action="store_true",
         help="align FASTQ reads to the draft assembly",
     )
+    parser.add_argument(
+        "--model-type",
+        type=str,
+        choices=["error_type", "base"],
+        help="select model type for prediction; 'error_type' predicts error types, 'base' predicts corrected bases",
+    )
     args = parser.parse_args()
     output_directory = Path(args.output_dir)
     output_fasta = output_directory / "corrected.fasta"
     dashboard_path = output_directory / "dashboard.html"
+    kind = args.model_type if args.model_type else "error_type"
 
     bam_paths = {}
 
@@ -180,12 +188,16 @@ def main():
         )
 
     with StageTracker("onnx inference"):
-        base_model = ErrorDetectionModel(model_path)
-        predictions = base_model.predict(feature_table)
+        # base_model = ErrorDetectionModel(model_path)
+        # predictions = base_model.predict(feature_table)
+        facade = PredictionFacade.create(model_path, classes=("correct", "mismatch", "insertion", "deletion"))                       # current model
+        # facade = PredictionFacade.create("base_model.onnx", kind=kind, classes=("A", "C", "G", "T", "-"))  # new model
+        predictions = facade.predict(feature_table)
 
     
     with StageTracker("correction"):
-        corrected = correct_assemblies(
+        if kind == "error_type":
+            corrected = correct_assemblies(
             predictions,
             bam_paths,
             args.assembly_fasta,
@@ -193,6 +205,8 @@ def main():
             proba_col=args.proba_col,
             correction_threshold=args.correction_threshold,
         )
+        else:
+            corrected = predictions["predicted_label"].to_dict()
         output_directory.mkdir(parents=True, exist_ok=True)
         write_fasta(output_fasta, corrected)
 
@@ -206,7 +220,7 @@ def main():
             dashboard_path,
             raw_fasta=Path(args.assembly_fasta),
             prediction_dataframe=predictions,
-            model=base_model,
+            model=facade,
             feature_columns=FEATURE_COLUMNS,
             alignment_window_bases=args.alignment_window_bases,
             chunk_bases=args.chunk_bases,

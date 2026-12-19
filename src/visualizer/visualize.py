@@ -20,6 +20,7 @@ from .feature_contribution import MulticlassShap
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 import pysam
 from .genome_diff import diff_edits, aligned_columns, overview
+from .prediction_adapters import prepare_for_dashboard
 
 import re
 import numpy as np
@@ -87,7 +88,7 @@ class ChunkStore:
             def col(name, default):
                 return sub[name].tolist() if name in sub.columns else [default] * len(have)
             feats = np.round(sub[self.feature_names].to_numpy(np.float64), 6).tolist()
-            rows = zip(have, col("error_proba", 0.5), col("predicted_label", "Review"),
+            rows = zip(have, col("error_proba", 0.5), col("error_type", "Review"),
                        col("illumina_coverage", 0.0), col("ont_coverage", 0.0), feats)
 
             # dels = set()
@@ -530,6 +531,8 @@ def render_dashboard(
     if chunk_bases < alignment_window_bases:
         raise ValueError("chunk_bases must be at least alignment_window_bases")
 
+    prediction_dataframe = prepare_for_dashboard(prediction_dataframe)
+
     records = read_fasta(fasta)
     raw_records = read_fasta(raw_fasta) if raw_fasta is not None else []
     raw_by_name = {record["name"]: record for record in raw_records}
@@ -612,7 +615,8 @@ def render_dashboard(
         "assembly_base": assembly_base,
         "corrected_base": corrected_base,
         "p_error": p_error,
-        "decision": str(row.get("predicted_label", "Review")),
+        # "decision": str(row.get("predicted_label", "Review")),
+        "decision": str(row.get("error_type", "Review")),
         "threshold": 0.95,
         "status": "Prediction available",
         "status_level": "warn",

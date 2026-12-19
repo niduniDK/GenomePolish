@@ -67,6 +67,7 @@ def overview(store):
     probs = pred["error_proba"].to_numpy(float) if pred is not None and "error_proba" in pred else None
     # truth = pred["is_true_error"].to_numpy(bool) if pred is not None and "is_true_error" in pred else None
     out = []
+    et_all = pred["error_type"].cat.codes.to_numpy() if pred is not None and "error_type" in pred else None
     for c in store.contigs:
         pos, kind = c["edits"]
         n = max(c["length"], 1)
@@ -112,15 +113,25 @@ def overview(store):
             row["low"] = int(is_low.sum())
             row["low_bins"] = hist(at[is_low])
             row["low_at"] = np.sort(at[is_low] + 1).tolist()
-            if "predicted_label" in pred:
-                labels = pred["predicted_label"].iloc[c["rows"]].astype(str).str.strip().str.lower()
-                is_error = labels.isin(["insertion", "deletion", "mismatch"]).to_numpy()
-                shown = is_edit & is_error & (p >= 0.95)   # edited bases with a confident error call
+            # if "predicted_label" in pred:
+            #     labels = pred["predicted_label"].iloc[c["rows"]].astype(str).str.strip().str.lower()
+            #     is_error = labels.isin(["insertion", "deletion", "mismatch"]).to_numpy()
+            #     shown = is_edit & is_error & (p >= 0.95)   # edited bases with a confident error call
+            #     row["changed"] = hist(at[shown])
+            #     row["changed_at"] = np.sort(at[shown] + 1).tolist()
+            #     row["predicted"] = hist(at[is_error])
+            #     row["predicted_at"] = np.sort(at[is_error] + 1).tolist()
+            #     row["unchanged"] = int(((p >= HIGH) & ~is_edit & (labels == "correct").to_numpy()).sum())
+
+            if et_all is not None:
+                et = et_all[c["rows"]]               # 0 correct, 1 mismatch, 2 insertion, 3 deletion
+                is_error = et > 0
+                shown = is_edit & is_error & (p >= 0.95)
                 row["changed"] = hist(at[shown])
                 row["changed_at"] = np.sort(at[shown] + 1).tolist()
                 row["predicted"] = hist(at[is_error])
                 row["predicted_at"] = np.sort(at[is_error] + 1).tolist()
-                row["unchanged"] = int(((p >= HIGH) & ~is_edit & (labels == "correct").to_numpy()).sum())
+                row["unchanged"] = int(((p >= HIGH) & ~is_edit & (et == 0)).sum())
 
         out.append(row)
     return out

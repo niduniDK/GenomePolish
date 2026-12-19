@@ -116,6 +116,12 @@
     const topK = selector?.value === "all" ? Infinity : Number(selector?.value || 10);
     renderShapChart(chartId, result.features, topK);
     global.PolishMLTabs.bindShap(chartId);
+    const axis = document.querySelectorAll(".shap-axis-labels span");
+    const cls = String(result.class || "");
+    if (cls && !["correct", "mismatch", "insertion", "deletion"].includes(cls.toLowerCase())) {
+      axis[0].textContent = `← Pushes against ${cls}`;
+      axis[1].textContent = `Pushes toward ${cls} →`;
+    }
     document.getElementById("shap-sum").textContent = `${result.shap_sum >= 0 ? "+" : ""}${result.shap_sum.toFixed(3)}`;
     document.getElementById("shap-final-value").textContent = Number(result.p_error).toFixed(3);
   }

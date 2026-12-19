@@ -118,6 +118,7 @@ def main():
     parser.add_argument(
         "--model-type",
         type=str,
+        required=True,
         choices=["error_type", "base"],
         help="select model type for prediction; 'error_type' predicts error types, 'base' predicts corrected bases",
     )

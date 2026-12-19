@@ -1,12 +1,12 @@
 from pathlib import Path
 import subprocess
-
+from .utils.cpu import usable_cpus
 
 class Aligner:
     """Align Illumina and ONT reads to one assembly."""
 
-    def __init__(self, threads=4):
-        self.threads = threads
+    def __init__(self, threads=None):
+        self.threads = threads or usable_cpus()
 
     def ensure_bwa_index(self, assembly_fasta):
         """Create the BWA index when any required sidecar is missing."""
@@ -75,8 +75,10 @@ class Aligner:
             [
                 "samtools",
                 "sort",
-                "-@",
-                str(self.threads),
+                "-@", 
+                str(self.threads), 
+                "-m", 
+                f"{3072 // self.threads}M",
                 "-o",
                 str(illumina_bam),
                 str(illumina_sam),
@@ -104,8 +106,10 @@ class Aligner:
             [
                 "samtools",
                 "sort",
-                "-@",
-                str(self.threads),
+                "-@", 
+                str(self.threads), 
+                "-m", 
+                f"{3072 // self.threads}M",
                 "-o",
                 str(ont_bam),
                 str(ont_sam),
@@ -117,7 +121,7 @@ class Aligner:
 
 
 def get_alignments(
-    assembly_fasta, illumina_r1, illumina_r2, ont_fastq, output_directory, threads=4
+    assembly_fasta, illumina_r1, illumina_r2, ont_fastq, output_directory, threads=None
 ):
     aligner = Aligner(threads=threads)
     illumina_bam, ont_bam = aligner.align_fastq(

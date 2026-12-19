@@ -13,11 +13,12 @@ from .utils.correction_utils import (
     correct_assemblies,
     write_fasta,
 )
-from .inference import ErrorDetectionModel, FEATURE_COLUMNS
+from .inference import ErrorDetectionModel, FEATURE_COLUMNS, build_feature_table
 from .aligner import Aligner, get_alignments
 from visualizer.feature_contribution import onnx_to_tree_dict
 from visualizer.visualize import render_dashboard, start_dashboard_server
 from visualizer.feature_contribution import MulticlassShap
+
 
 # from jinja2 import Environment, FileSystemLoader
 
@@ -70,10 +71,6 @@ class StageTracker:
             f"(+{(self.peak_rss - self.start_rss) / mb:.1f} MB)"
         )
 
-import psutil
-def mem(tag):
-    print(f"[mem] {tag}: {psutil.Process().memory_info().rss/2**20:.0f} MB", flush=True)
-
 def main():
     parser = argparse.ArgumentParser(prog="base-correct", description=__doc__)
     parser.add_argument(
@@ -99,7 +96,7 @@ def main():
     parser.add_argument("--ont-fastq", help="ONT FASTQ for alignment")
     parser.add_argument("--error-type-col", default="predicted_label")
     parser.add_argument("--proba-col", default="error_proba")
-    parser.add_argument("--correction-threshold", type=float, default=0.5)
+    parser.add_argument("--correction-threshold", type=float, default=0.95)
     parser.add_argument(
         "--alignment-window-bases",
         type=int,
@@ -125,7 +122,7 @@ def main():
     bam_paths = {}
 
     # t0 = time.perf_counter()
-    with StageTracker("feature extraction + prediction"):
+    with StageTracker("feature extraction"):
         if not args.illumina_bam and not args.ont_bam and not args.aligner:
             parser.error("at least one of --illumina-bam / --ont-bam is required")
 
@@ -166,14 +163,29 @@ def main():
         model_path = os.path.join(
             os.path.dirname(__file__), "models", "lightgbm_model_base_error.onnx"
         )
-        base_model = ErrorDetectionModel(model_path)
-        predictions = base_model.predict(
-            assembly_fasta=args.assembly_fasta,
-            illumina_bam=bam_paths["illumina"],
-            ont_bam=bam_paths["ont"],
+
+    predictions = pd.DataFrame()
+    
+    # with StageTracker("prediction"):
+    #     base_model = ErrorDetectionModel(model_path)
+    #     predictions = base_model.predict(
+    #         assembly_fasta=args.assembly_fasta,
+    #         illumina_bam=bam_paths["illumina"],
+    #         ont_bam=bam_paths["ont"],
+    #     )
+
+    with StageTracker("feature table (extraction + seq features + merge)"):
+        feature_table = build_feature_table(
+            bam_paths["illumina"], bam_paths["ont"], args.assembly_fasta
         )
 
-    corrected = correct_assemblies(
+    with StageTracker("onnx inference"):
+        base_model = ErrorDetectionModel(model_path)
+        predictions = base_model.predict(feature_table)
+
+    
+    with StageTracker("correction"):
+        corrected = correct_assemblies(
             predictions,
             bam_paths,
             args.assembly_fasta,
@@ -181,45 +193,52 @@ def main():
             proba_col=args.proba_col,
             correction_threshold=args.correction_threshold,
         )
-    
-    # t_correct = time.perf_counter() - t0
+        output_directory.mkdir(parents=True, exist_ok=True)
+        write_fasta(output_fasta, corrected)
 
-    # print(f"Time to correct assembly: {t_correct:.6f} seconds")
-    print("Columns: ", predictions.columns)
-
-    output_directory.mkdir(parents=True, exist_ok=True)
-    write_fasta(output_fasta, corrected)
     print(f"wrote {output_fasta}")
-    render_dashboard(
-        output_fasta,
-        dashboard_path,
-        raw_fasta=Path(args.assembly_fasta),
-        prediction_dataframe=predictions,
-        model=base_model,
-        feature_columns=FEATURE_COLUMNS,
-        alignment_window_bases=args.alignment_window_bases,
-        chunk_bases=args.chunk_bases,
-        bam_paths=bam_paths,
-    )
+
+    chunk_store=None
+
+    with StageTracker("dashboard generattion"):
+        chunk_store = render_dashboard(
+            output_fasta,
+            dashboard_path,
+            raw_fasta=Path(args.assembly_fasta),
+            prediction_dataframe=predictions,
+            model=base_model,
+            feature_columns=FEATURE_COLUMNS,
+            alignment_window_bases=args.alignment_window_bases,
+            chunk_bases=args.chunk_bases,
+            bam_paths=bam_paths,
+        )
+        
     print(f"dashboard written to {dashboard_path}")
-    shap_model = MulticlassShap(
-        model_path,                    
-        predictions,         
-        FEATURE_COLUMNS,
-        class_names=predictions["predicted_label"].unique().tolist(),
-    )
-    server, dashboard_url = start_dashboard_server(
-        dashboard_path,
-        bam_paths,
-        prediction_dataframe=predictions,
-        feature_names=FEATURE_COLUMNS,
-        # shap_model=onnx_to_tree_dict(
-        #     model_path,
-        #     predictions.loc[:, list(FEATURE_COLUMNS)],
-        # ),
-        shap_model=shap_model,
-    )
-    print(f"dashboard available at {dashboard_url} (press Ctrl+click to open in browser)")
+
+    dashboard_url = f"file://{dashboard_path.resolve()}"
+    server = None
+
+    with StageTracker("shap model generation and dashboard rendering"):
+        shap_model = MulticlassShap(
+            model_path,                    
+            predictions,         
+            FEATURE_COLUMNS,
+            class_names=predictions["predicted_label"].unique().tolist(),
+        )
+        server, dashboard_url = start_dashboard_server(
+            dashboard_path,
+            bam_paths,
+            prediction_dataframe=predictions,
+            feature_names=FEATURE_COLUMNS,
+            # shap_model=onnx_to_tree_dict(
+            #     model_path,
+            #     predictions.loc[:, list(FEATURE_COLUMNS)],
+            # ),
+            shap_model=shap_model,
+            chunk_store=chunk_store,
+        )
+        print(f"dashboard available at {dashboard_url} (press Ctrl+click to open in browser)")
+    
     webbrowser.open(dashboard_url)
     try:
         server.serve_forever()

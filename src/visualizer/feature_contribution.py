@@ -12,9 +12,14 @@ class MulticlassShap:
 	def __init__(self, onnx_path, background, feature_columns, class_names=None, max_background=5000):
 		import shap
 		self.feature_columns = list(feature_columns)
-		bg = background.loc[:, self.feature_columns]
+		# bg = background.loc[:, self.feature_columns]
+		# if len(bg) > max_background:
+		# 	bg = bg.sample(max_background, random_state=0)
+		bg = background
 		if len(bg) > max_background:
 			bg = bg.sample(max_background, random_state=0)
+		bg = bg.loc[:, self.feature_columns]
+
 		dicts = onnx_to_tree_dicts(onnx_path, bg)
 		self.class_names = list(class_names) if class_names is not None else list(range(len(dicts)))
 		self.explainers = [shap.TreeExplainer(d) for d in dicts]
@@ -60,7 +65,8 @@ def _node_covers(left, right, feat, thr, default, background) -> np.ndarray:
 	"""Count background rows reaching each node (stand-in for training covers)."""
 	cover = np.zeros(len(left))
 	node = np.zeros(len(background), dtype=np.int64)
-	np.add.at(cover, node, 1)
+	# np.add.at(cover, node, 1)
+	cover[0] += len(background)
 	while True:
 		rows = np.where(left[node] != -1)[0]
 		if rows.size == 0:
@@ -69,7 +75,8 @@ def _node_covers(left, right, feat, thr, default, background) -> np.ndarray:
 		x = background[rows, feat[n]]
 		go_left = np.where(np.isnan(x), default[n] == left[n], x <= thr[n])
 		node[rows] = np.where(go_left, left[n], right[n])
-		np.add.at(cover, node[rows], 1)
+		# np.add.at(cover, node[rows], 1)
+		cover += np.bincount(node[rows], minlength=len(cover))
 	return np.maximum(cover, 1e-6)
 
 

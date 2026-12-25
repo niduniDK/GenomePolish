@@ -1,0 +1,17 @@
+/* Base model only. */
+.st-v { --s: #38bdf8; } .st-c { --s: #a3b1c9; }
+.changes-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; font-size: 12px; }
+.changes-bar button { background: var(--panel); color: var(--cyan); border: 1px solid var(--panel-border); border-radius: 4px; padding: 5px 10px; cursor: pointer; font: inherit; }
+.changes-bar button[aria-pressed="true"] { background: var(--cyan); color: #0b1020; }
+.changes-bar button:disabled { opacity: .4; cursor: default; }
+.changes-bar .grow { flex: 1; }
+.changes-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.changes-table th { text-align: left; color: var(--text-dim); font-weight: 500; padding: 6px 10px; }
+.changes-table td { padding: 6px 10px; border-top: 1px solid var(--panel-border); vertical-align: middle; }
+.changes-table tbody tr { cursor: pointer; }
+.changes-table tbody tr:hover, .changes-table tbody tr:focus { background: rgba(255, 255, 255, .05); }
+.changes-seq { font-family: ui-monospace, monospace; white-space: pre; line-height: 1.5; max-width: 340px; overflow-x: auto; }
+.changes-seq .was { background: #ff6b6b; color: #111; } .changes-seq .now { background: #2ecc71; color: #111; }
+.changes-seq .lab { color: var(--text-dim); }
+.pill { display: inline-block; padding: 2px 8px; border-radius: 10px; color: #0b1020; background: var(--s); white-space: nowrap; }
+.side .metric-value.text { font-size: 20px; line-height: 1.25; }

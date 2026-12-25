@@ -348,7 +348,7 @@ def build_corrections_from_predictions(
     contig: str,
     error_type_col: str = "predicted_label",
     proba_col: str = "error_proba",
-    correction_threshold: float = 0.5,
+    correction_threshold: float = 0.95,
     min_mapping_quality: int = 20,
     min_supporting_reads: int = 3,
 ) -> list:
@@ -444,7 +444,7 @@ def build_corrections_for_all_assemblies(
     bam_paths: dict,
     error_type_col: str = "predicted_label",
     proba_col: str = "error_proba",
-    correction_threshold: float = 0.5,
+    correction_threshold: float = 0.95,
     min_mapping_quality: int = 20,
     min_supporting_reads: int = 3,
 ) -> dict:
@@ -513,7 +513,7 @@ def correct_assemblies(
     assembly_path: str,
     error_type_col: str = "predicted_label",
     proba_col: str = "error_proba",
-    correction_threshold: float = 0.5,
+    correction_threshold: float = 0.95,
     min_mapping_quality: int = 20,
     min_supporting_reads: int = 3,
 ) -> dict:

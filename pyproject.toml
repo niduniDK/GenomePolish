@@ -16,6 +16,7 @@ dependencies = [
 	"onnxruntime",
 	"jinja2",
 	"shap",
+	"psutil",
 ]
 
 [project.scripts]
@@ -25,4 +26,5 @@ base-correct = "base_error_correction.polishml:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
+base_error_correction = ["models/*.onnx", "models/*.json"]
 visualizer = ["templates/*.html", "templates/*.j2", "templates/*.css", "templates/*.js"]

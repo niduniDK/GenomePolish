@@ -5,3 +5,4 @@ onnxruntime
 jinja2
 shap
 onnx
+psutil

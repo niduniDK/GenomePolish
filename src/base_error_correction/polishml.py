@@ -15,6 +15,8 @@ from .utils.correction_utils import (
 )
 from .inference import ErrorDetectionModel, FEATURE_COLUMNS, build_feature_table
 from .aligner import Aligner, get_alignments
+from .base_polisher import CLASSES, Calibration, polish_bases, summarize, write_reports
+from .features_v4 import build_feature_table as build_base_features, load_feature_order
 from visualizer.feature_contribution import onnx_to_tree_dict
 from visualizer.visualize import render_dashboard, start_dashboard_server
 from visualizer.feature_contribution import MulticlassShap
@@ -72,6 +74,67 @@ class StageTracker:
             f"(+{(self.peak_rss - self.start_rss) / mb:.1f} MB)"
         )
 
+def run_base_model(args, bam_paths, model_dir, model_path):
+    """Base model: features -> bases -> calibrated events -> corrected genome -> dashboard."""
+    output_directory = Path(args.output_dir)
+    output_fasta = output_directory / "corrected.fasta"
+    dashboard_path = output_directory / "dashboard.html"
+    feature_names = load_feature_order(os.path.join(model_dir, "features.json"))
+    calibration = Calibration.load(os.path.join(model_dir, "base_calibration.json"))
+
+    with StageTracker("features (121 columns)"):
+        meta, X, draft = build_base_features(
+            args.assembly_fasta, bam_paths["illumina"], bam_paths["ont"],
+            os.path.join(model_dir, "features.json"),
+        )
+
+    with StageTracker("onnx inference"):
+        facade = PredictionFacade.create(model_path, kind="base", classes=CLASSES)
+        table = facade.predict(meta, X, feature_names)
+        del meta, X
+
+    with StageTracker("calibration, decisions and correction"):
+        result = polish_bases(table, draft, calibration)
+        output_directory.mkdir(parents=True, exist_ok=True)
+        write_fasta(output_fasta, result.corrected)
+        reports = write_reports(result, output_directory)
+    print(summarize(result))
+    for path in (output_fasta, *reports):
+        print(f"wrote {path}")
+
+    with StageTracker("dashboard generation"):
+        chunk_store = render_dashboard(
+            output_fasta,
+            dashboard_path,
+            raw_fasta=Path(args.assembly_fasta),
+            prediction_dataframe=result.table,
+            model=facade,
+            feature_columns=feature_names,
+            alignment_window_bases=args.alignment_window_bases,
+            chunk_bases=args.chunk_bases,
+            bam_paths=bam_paths,
+            base_result=result,
+        )
+
+    with StageTracker("shap model"):
+        shap_model = MulticlassShap(
+            model_path, result.table, feature_names, class_names=list(CLASSES), exact_covers=True)
+    server, dashboard_url = start_dashboard_server(
+        dashboard_path,
+        bam_paths,
+        prediction_dataframe=result.table,
+        feature_names=feature_names,
+        shap_model=shap_model,
+        chunk_store=chunk_store,
+    )
+    print(f"dashboard available at {dashboard_url} (press Ctrl+click to open in browser)")
+    webbrowser.open(dashboard_url)
+    try:
+        threading.Event().wait()             # the server already runs in its own thread
+    except KeyboardInterrupt:
+        server.shutdown()
+
+
 def main():
     parser = argparse.ArgumentParser(prog="base-correct", description=__doc__)
     parser.add_argument(
@@ -97,7 +160,10 @@ def main():
     parser.add_argument("--ont-fastq", help="ONT FASTQ for alignment")
     parser.add_argument("--error-type-col", default="predicted_label")
     parser.add_argument("--proba-col", default="error_proba")
-    parser.add_argument("--correction-threshold", type=float, default=0.95)
+    parser.add_argument(
+        "--correction-threshold", type=float, default=0.95,
+        help="error_type model only; the base model uses models/base_calibration.json",
+    )
     parser.add_argument(
         "--alignment-window-bases",
         type=int,
@@ -169,9 +235,15 @@ def main():
                 "--predictions-csv or both --illumina-bam and --ont-bam are required"
             )
         Aligner().ensure_bwa_index(args.assembly_fasta)
+        model_dir = os.path.join(os.path.dirname(__file__), "models")
         model_path = os.path.join(
-            os.path.dirname(__file__), "models", "lightgbm_model_base_error.onnx"
+            model_dir,
+            "lgbm_base_polisher.onnx" if kind == "base" else "lightgbm_model_base_error.onnx",
         )
+
+    if kind == "base":
+        run_base_model(args, bam_paths, model_dir, model_path)
+        return
 
     predictions = pd.DataFrame()
     

@@ -109,6 +109,7 @@
       contig: site.contig,
       position: String(site.position),
     });
+    if (site.slot !== undefined) query.set("slot", site.slot);        // base model only
     const response = await fetch(`/api/shap?${query.toString()}`, { cache: "no-store" });
     if (!response.ok) throw new Error(`KernelSHAP request failed (${response.status})`);
     const result = await response.json();
@@ -117,7 +118,8 @@
     renderShapChart(chartId, result.features, topK);
     global.PolishMLTabs.bindShap(chartId);
     const axis = document.querySelectorAll(".shap-axis-labels span");
-    const cls = String(result.class || "");
+    const cls = result.class === "-" ? "gap (no base)" : String(result.class || "");
+    if (site.slot !== undefined) document.getElementById("shap-base-value").textContent = Number(result.base_value).toFixed(3);
     if (cls && !["correct", "mismatch", "insertion", "deletion"].includes(cls.toLowerCase())) {
       axis[0].textContent = `← Pushes against ${cls}`;
       axis[1].textContent = `Pushes toward ${cls} →`;
@@ -436,6 +438,7 @@
         await renderChunk(Math.floor((target - 1) / manifest.chunkBases));
         const site = loadedChunkData.metadata[centre(target)];
         if (site) global.dispatchEvent(new CustomEvent("polishml:base-selected", { detail: { ...site, contig: contig.contig } }));
+        else global.dispatchEvent(new CustomEvent("polishml:position-not-evaluated", { detail: { contig: contig.contig, position: target } }));
       });
       await renderChunk(0);
     }

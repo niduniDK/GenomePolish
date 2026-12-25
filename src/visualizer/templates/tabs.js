@@ -2,9 +2,9 @@
   "use strict";
   const $ = (s) => document.querySelector(s);
   const make = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
-  const STATUS = { g: "Corrected", y: "Low confidence Correct Base", r: "Low confidence Error", n: "Unchanged" };
+  const STATUS = global.PolishMLBase?.STATUS || { g: "Corrected", y: "Low confidence Correct Base", r: "Low confidence Error", n: "Unchanged" };
   const MIN_READS = 3, MIN_FRACTION = 0.5;   // support needed to trust an insertion
-  const TRACKS = [["Predicted errors", "#ff4d4f"], ["Changed", "#2ecc71"], ["Low confidence", "#ffd60a"]];
+  const TRACKS = global.PolishMLBase?.TRACKS || [["Predicted errors", "#ff4d4f"], ["Changed", "#2ecc71"], ["Low confidence", "#ffd60a"]];
 
   // // ---- tabs: existing nodes are moved, not duplicated ----
   // document.addEventListener("DOMContentLoaded", () => {
@@ -196,7 +196,7 @@
         // slider.max = n - (hi - lo); slider.value = lo; slider.disabled = hi - lo >= n;
       });
 
-      [["Predicted errors", c.predicted, c.predicted_at], ["Changed", c.changed, c.changed_at], ["Low confidence", c.low_bins, c.low_at]].forEach(([label, bins, marks], k) => {
+      (c.tracks ? c.tracks.map((t) => [t.label, t.bins, t.marks]) : [["Predicted errors", c.predicted, c.predicted_at], ["Changed", c.changed, c.changed_at], ["Low confidence", c.low_bins, c.low_at]]).forEach(([label, bins, marks], k) => {
         const colour = TRACKS[k][1];
         const row = make("div", "density-row");
         row.append(make("span", "align-label", label));
@@ -207,6 +207,7 @@
           draws.push(() => {
             ctx.fillStyle = "#6b7280"; ctx.fillRect(0, 0, W, 18);
             ctx.fillStyle = colour;
+            if (c.tracks) { global.PolishMLBase.shade(cv, ctx, label, bins, lo, hi, c.length); return; }
             const px = W / (hi - lo);
             for (let i = lo; i < hi; i++) if (bins[i]) ctx.fillRect(Math.floor((i - lo) * px), 0, Math.max(1, Math.ceil(px)), 18);
           });
@@ -250,6 +251,7 @@
   }
 
   function drawSummary(pane, contigs) {
+    if (global.PolishMLBase) { global.PolishMLBase.drawSummary(pane, contigs); return; }
     const head = ["Contig", "Draft bp", "Corrected bp", "Substitutions", "Insertions", "Deletions", "Edits per 100 kbp", "unchanged", "Low confidence"];
     const rows = contigs.map((c) => [c.name, c.length, c.corrected_length, c.sub, c.ins, c.dele, ((c.sub + c.ins + c.dele) / Math.max(c.length, 1) * 1e5).toFixed(2), c.unchanged ?? "n/a", c.low ?? "n/a"]);
     const table = make("table", "pileup-table");
@@ -298,7 +300,7 @@
 
   function supportCard(site, data) {
     const card = $("#support-card");
-    const isDeletion = String(site.decision).trim().toLowerCase() === "deletion";
+    const isDeletion = !global.PolishMLBase && String(site.decision).trim().toLowerCase() === "deletion";
     card.hidden = !isDeletion;
     if (!isDeletion) return;
     const reads = data.reads || [];
@@ -384,6 +386,7 @@
       histogram("Mapping quality", reads.map((r) => r.mq), [0, 1, 20, 40, 60]),
       );
 
+    if (global.PolishMLBase) { $("#rationale").replaceChildren(list(global.PolishMLBase.rationale(site, reads))); return; }
     const nRef = n((r) => r.base === ref), nAlt = n((r) => r.base === (alt === "-" ? "-" : alt));
     const changed = ref !== alt, p = Number(site.p_error);
     const verdict = reads.length < 5 ? "Too few reads to judge."

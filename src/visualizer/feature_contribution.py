@@ -9,7 +9,8 @@ import numpy as np
 class MulticlassShap:
 	"""Per-class TreeSHAP explainers built once from an ONNX model."""
 
-	def __init__(self, onnx_path, background, feature_columns, class_names=None, max_background=5000):
+	def __init__(self, onnx_path, background, feature_columns, class_names=None, max_background=5000,
+				exact_covers=False):
 		import shap
 		self.feature_columns = list(feature_columns)
 		# bg = background.loc[:, self.feature_columns]
@@ -20,7 +21,7 @@ class MulticlassShap:
 			bg = bg.sample(max_background, random_state=0)
 		bg = bg.loc[:, self.feature_columns]
 
-		dicts = onnx_to_tree_dicts(onnx_path, bg)
+		dicts = onnx_to_tree_dicts(onnx_path, bg, exact_covers=exact_covers)
 		self.class_names = list(class_names) if class_names is not None else list(range(len(dicts)))
 		self.explainers = [shap.TreeExplainer(d) for d in dicts]
 
@@ -84,7 +85,26 @@ def _decode(value: Any) -> str:
 	return value.decode() if isinstance(value, bytes) else value
 
 
-def _load_ensemble(onnx_path: str, background: Any):
+def _consistent_covers(left, right, cover) -> np.ndarray:
+	"""Make every parent's cover the sum of its children.
+
+	Branches that no background row reaches get a small floor; without this step their
+	weights do not add up and the SHAP values do not sum to the model output.
+	"""
+	order, stack = [], [0]
+	while stack:
+		k = stack.pop()
+		order.append(k)
+		if left[k] != -1:
+			stack += [left[k], right[k]]
+	cover = np.maximum(cover, 1e-3)
+	for k in reversed(order):
+		if left[k] != -1:
+			cover[k] = cover[left[k]] + cover[right[k]]
+	return cover
+
+
+def _load_ensemble(onnx_path: str, background: Any, exact_covers: bool = False):
 	"""Parse tree structure + covers once; leaf values are added per class later."""
 	import onnx
 
@@ -113,14 +133,18 @@ def _load_ensemble(onnx_path: str, background: Any):
 		idx = idx[np.argsort(node_ids[idx], kind="stable")]  # root must be local index 0
 		local = {int(node_ids[i]): k for k, i in enumerate(idx)}
 		n = len(idx)
-		left, right, default = (np.full(n, -1, np.int32) for _ in range(3))
-		feat = np.full(n, -2, np.int32)
-		thr = np.zeros(n, np.float32)
+		# "x == t" becomes two "<=" splits (x <= t, then x <= the float just below t), so it needs a helper node
+		eq_nodes = [i for i in idx if _decode(a["nodes_modes"][i]) == "BRANCH_EQ"]
+		helper = {int(i): n + j for j, i in enumerate(eq_nodes)}
+		size = n + len(helper)
+		left, right, default = (np.full(size, -1, np.int32) for _ in range(3))
+		feat = np.full(size, -2, np.int32)
+		thr = np.zeros(size, np.float32)
 		for k, i in enumerate(idx):
 			mode = _decode(a["nodes_modes"][i])
 			if mode == "LEAF":
 				continue
-			if mode not in ("BRANCH_LEQ", "BRANCH_LT"):
+			if mode not in ("BRANCH_LEQ", "BRANCH_LT", "BRANCH_EQ"):
 				raise ValueError(f"Unsupported node mode: {mode}")
 			left[k] = local[int(a["nodes_truenodeids"][i])]
 			right[k] = local[int(a["nodes_falsenodeids"][i])]
@@ -128,13 +152,20 @@ def _load_ensemble(onnx_path: str, background: Any):
 			thr[k] = a["nodes_values"][i]
 			if mode == "BRANCH_LT":  # shap uses <=, so nudge the threshold down
 				thr[k] = np.nextafter(thr[k], np.float32(-np.inf))
+			if mode == "BRANCH_EQ":
+				equal, other, eq = left[k], right[k], helper[int(i)]
+				left[k] = eq
+				feat[eq], thr[eq] = feat[k], np.nextafter(thr[k], np.float32(-np.inf))
+				left[eq], right[eq] = other, equal
+				default[eq] = equal if missing_true[i] else other
 			default[k] = left[k] if missing_true[i] else right[k]
+		cover = _node_covers(left, right, feat, thr, default, bg)
 		structs.append({
 			"tree_id": int(t),
 			"node_ids": node_ids[idx],
 			"left": left, "right": right, "default": default,
 			"feat": feat, "thr": thr,
-			"cover": _node_covers(left, right, feat, thr, default, bg),
+			"cover": _consistent_covers(left, right, cover) if exact_covers else cover,
 		})
 	return a, is_clf, post, structs
 
@@ -143,13 +174,14 @@ def onnx_to_tree_dicts(
 	onnx_path: str,
 	background: Any,
 	class_indices: Optional[Sequence[int]] = None,
+	exact_covers: bool = False,
 ) -> list[dict]:
 	"""Convert an ONNX TreeEnsemble into one shap-readable dict per requested class.
 
 	Binary models (and regressors) give one dict. Multiclass models give one dict
 	per class, each explaining that class's pre-softmax margin (log-odds-like value).
 	"""
-	a, is_clf, post, structs = _load_ensemble(onnx_path, background)
+	a, is_clf, post, structs = _load_ensemble(onnx_path, background, exact_covers)
 	p = "class" if is_clf else "target"
 	out_ids = np.asarray(a[f"{p}_ids"])
 	n_classes = int(out_ids.max()) + 1

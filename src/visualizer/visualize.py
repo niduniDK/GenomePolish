@@ -195,7 +195,9 @@ class DashboardRequestHandler(SimpleHTTPRequestHandler):
             #     & (self.prediction_dataframe["position"] == position)
             # ]
             if self.chunk_store is not None:
-                r = self.chunk_store.find_row(contig, position)
+                slot = query.get("slot", [""])[0]     # only the base model has several rows per position
+                r = (self.chunk_store.find_row(contig, position, int(slot)) if slot.isdigit()
+                     else self.chunk_store.find_row(contig, position))
                 matches = (self.prediction_dataframe.iloc[[r]] if r is not None
                            else self.prediction_dataframe.iloc[0:0])
             else:
@@ -521,6 +523,7 @@ def render_dashboard(
     chunk_bases: int | None = None,
     bam_paths: dict[str, str | Path] | None = None,
     eager_chunks: bool = False,
+    base_result=None,
 ) -> None:
 
     if alignment_window_bases < 1:
@@ -557,7 +560,7 @@ def render_dashboard(
     )
 
     prediction_by_contig = {}
-    if prediction_dataframe is not None:
+    if prediction_dataframe is not None and base_result is None:
         if feature_names:
             # for contig_name, contig_predictions in prediction_dataframe.groupby(
             #     "contig", sort=False
@@ -622,6 +625,17 @@ def render_dashboard(
         "status_level": "warn",
     }
 
+    chunk_store = None
+    if base_result is not None:
+        from .base_view import BaseChunkStore, base_overview, change_list
+
+        chunk_store = BaseChunkStore(records, raw_by_name, base_result, feature_names, chunk_bases)
+        first = chunk_store.first_site()
+        if first is not None:
+            context_row.update(first)
+            contig, position, p_error = first["contig"], first["position"], first["p_error"]
+            assembly_base, corrected_base = first["assembly_base"], first["corrected_base"]
+
     output.parent.mkdir(parents=True, exist_ok=True)
     for bam_value in (bam_paths or {}).values():
         ensure_bam_index(Path(bam_value))  # pileup() needs the .bai; no symlinks needed now
@@ -651,6 +665,7 @@ def render_dashboard(
     # print("Pileup context:", pileup_context)
     
     context = {
+        "model_type": "error_type" if base_result is None else "base",
         "site": context_row,
         "sequences": records,
         "genome_alignment": genome_alignment,
@@ -772,8 +787,14 @@ def render_dashboard(
     #         f"wrote {len(manifest)} records in alignment manifest for {len(genome_alignment)} contigs"
     #     )
     
-    chunk_store = ChunkStore(records, raw_by_name, prediction_dataframe, feature_names, chunk_bases)
-    (output.parent / "overview.json").write_text(json.dumps(overview(chunk_store)), encoding="utf-8")
+    if base_result is None:
+        chunk_store = ChunkStore(records, raw_by_name, prediction_dataframe, feature_names, chunk_bases)
+        summary = overview(chunk_store)
+    else:
+        summary = base_overview(chunk_store)
+        (output.parent / "changes.json").write_text(
+            json.dumps(change_list(chunk_store), separators=(",", ":")), encoding="utf-8")
+    (output.parent / "overview.json").write_text(json.dumps(summary), encoding="utf-8")
     manifest = []
     for ci, c in enumerate(chunk_store.contigs):
         starts = range(0, c["length"], chunk_bases)
@@ -793,7 +814,7 @@ def render_dashboard(
         ),
         encoding="utf-8",
     )
-    for asset_name in ("dashboard.css", "dashboard.js", "shap_wasm.js", "tabs.js", "tabs.css"):
+    for asset_name in ("dashboard.css", "dashboard.js", "shap_wasm.js", "tabs.js", "tabs.css", "base.js", "base.css"):
         asset = template_path.parent / asset_name
         if asset.is_file():
             shutil.copy2(asset, output.parent / asset_name)

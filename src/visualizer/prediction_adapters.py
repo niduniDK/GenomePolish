@@ -12,7 +12,7 @@ is missing base(s).
 Patterns
     Facade    PredictionFacade, prepare_for_dashboard   one entry point for callers
     Strategy  ErrorTypeStrategy, BaseStrategy           how error_type is obtained from model output
-    Adapter   BaseDetectionModel                        gives a base-predicting model the same predict() contract
+    Adapter   BaseDetectionModel                        joins the base model's output with its row information
 """
 from __future__ import annotations
 
@@ -21,16 +21,11 @@ from typing import Protocol
 import numpy as np
 import pandas as pd
 
-from base_error_correction.inference import FEATURE_COLUMNS, build_feature_table, ErrorDetectionModel
+from base_error_correction.base_polisher import classify
+from base_error_correction.inference import ErrorDetectionModel
 
 ERROR_TYPES = ("correct", "mismatch", "insertion", "deletion")
 DEFAULT_CLASSES = ("A", "C", "G", "T", "-")
-
-
-def _codes(series: pd.Series, categories) -> np.ndarray:
-    """Codes of `series` against `categories` (-1 if unknown) without building per-row strings."""
-    s = series if isinstance(series.dtype, pd.CategoricalDtype) else series.astype("category")
-    return s.cat.set_categories(list(categories)).cat.codes.to_numpy()
 
 
 # ----------------------------------------------------------------- strategies
@@ -50,37 +45,12 @@ class ErrorTypeStrategy:
 
 
 class BaseStrategy:
-    """New model: predicted_label is a base. The error type comes from comparing it with the draft base.
-
-    "-" or "" -> the draft base is extra (insertion); a class such as "AG" = draft base + bases that
-    are missing after it (deletion); any other different base is a mismatch.
+    """Base model: predicted_label is A, C, G, T or "-". The error type comes from comparing it
+    with the draft base (slot 0) or with "no base there" (insertion slot, slot > 0).
     """
 
-    DRAFTS = ("A", "C", "G", "T", "N")
-
-    def __init__(self, classes=DEFAULT_CLASSES):
-        self.classes = tuple(classes)
-        self.lookup = np.array([[self._kind(d, c) for c in self.classes] for d in self.DRAFTS], np.int8)
-
-    @staticmethod
-    def _kind(draft: str, pred: str) -> int:
-        if pred == draft:
-            return 0
-        if pred in ("-", ""):
-            return 2
-        if len(pred) > 1 and pred.startswith(draft):
-            return 3
-        return 1
-
     def to_dashboard(self, table):
-        draft = _codes(table["assembly_base"], self.DRAFTS)
-        draft = np.where(draft < 0, len(self.DRAFTS) - 1, draft)     # unknown draft base -> N
-        pred = _codes(table["predicted_label"], self.classes)
-        known = pred >= 0
-        kind = np.where(known, self.lookup[draft, np.where(known, pred, 0)], 0)   # unknown class -> correct
-        table["error_type"] = pd.Categorical.from_codes(kind, categories=list(ERROR_TYPES))
-        table["predicted_base"] = table["predicted_label"]
-        return table
+        return classify(table)
 
 
 def detect_strategy(table: pd.DataFrame) -> PredictionStrategy:
@@ -88,8 +58,7 @@ def detect_strategy(table: pd.DataFrame) -> PredictionStrategy:
     seen = {str(v).lower() for v in label.unique()}
     if seen <= set(ERROR_TYPES):
         return ErrorTypeStrategy()
-    classes = tuple(label.cat.categories) if isinstance(label.dtype, pd.CategoricalDtype) else DEFAULT_CLASSES
-    return BaseStrategy(classes)
+    return BaseStrategy()
 
 
 # --------------------------------------------------------------------- facade
@@ -111,7 +80,7 @@ class PredictionFacade:
     @classmethod
     def create(cls, model_path, kind="error_type", classes=DEFAULT_CLASSES):
         if kind == "base":
-            return cls(BaseDetectionModel(model_path, classes), BaseStrategy(classes))
+            return cls(BaseDetectionModel(model_path, classes), BaseStrategy())
         return cls(ErrorDetectionModel(model_path), ErrorTypeStrategy())
 
     def predict(self, *args, **kwargs):
@@ -120,10 +89,10 @@ class PredictionFacade:
 
 # -------------------------------------------------------------------- adapter
 class BaseDetectionModel:
-    """Adapter: a base-predicting ONNX model behind the same predict() contract as ErrorDetectionModel.
+    """The five-class ONNX model (A C G T -) on the table from features_v4.build_feature_table.
 
-    Output columns: predicted_label (class name), error_proba (probability of the predicted class).
-    Probability columns must follow the order of `classes`.
+    The model returns probabilities only, so predict() also takes the row information
+    (contig, position, slot, draft base) and returns both together with the features.
     """
 
     def __init__(self, model_path, classes=DEFAULT_CLASSES):
@@ -131,30 +100,31 @@ class BaseDetectionModel:
         self.session, self.input_name = inner.session, inner.input_name
         self.classes = tuple(classes)
 
-    def predict(self, feature_table=None, *, assembly_fasta=None, illumina_bam=None,
-                ont_bam=None, output_csv=None, threads=4):
-        if feature_table is None:
-            feature_table = build_feature_table(illumina_bam, ont_bam, assembly_fasta, output_csv=output_csv)
-        cols, n, step = list(FEATURE_COLUMNS), len(feature_table), 500_000
-        labels, conf = np.empty(n, np.int16), np.empty(n, np.float32)
-        for i in range(0, n, step):
-            X = feature_table.iloc[i:i + step][cols].to_numpy(dtype=np.float32)
-            if not np.isfinite(X).all():
-                raise ValueError("Feature table contains NaN or infinite feature values")
-            lab, pm = self.session.run(None, {self.input_name: X})
-            lab = np.asarray(lab).reshape(-1)
-            m = len(lab)
-            if lab.dtype.kind not in "iu":                           # class names -> class index
-                lab = pd.Categorical(lab, categories=self.classes).codes
-            P = pm if isinstance(pm, np.ndarray) else np.array(
-                [[d.get(j, d.get(c, 0.0)) for j, c in enumerate(self.classes)] for d in pm], np.float32)
-            ok = (lab >= 0) & (lab < len(self.classes))
-            labels[i:i + m] = np.where(ok, lab, -1)
-            conf[i:i + m] = np.where(ok, P[np.arange(m), np.where(ok, lab, 0)], 0.0)
-            del X, lab, pm, P
-        feature_table["assembly_position"] = feature_table["position"]
-        feature_table["predicted_label"] = pd.Categorical.from_codes(labels, categories=list(self.classes))
-        feature_table["error_proba"] = conf
-        if output_csv is not None:
-            feature_table.to_csv(output_csv, index=False)
-        return feature_table
+    def predict(self, meta, X, feature_names):
+        width = self.session.get_inputs()[0].shape[1]
+        if X.shape != (len(meta), len(feature_names)) or (isinstance(width, int) and width != X.shape[1]):
+            raise ValueError(f"Model expects {width} features per row; got a {X.shape} matrix "
+                             f"for {len(meta)} rows and {len(feature_names)} names")
+        n, step = len(meta), 500_000
+        label, confidence = np.empty(n, np.int8), np.empty(n, np.float32)
+        for i in range(0, n, step):                                  # NaN is valid input: LightGBM handles it
+            proba = np.asarray(self.session.run(["probabilities"], {self.input_name: X[i:i + step]})[0])
+            if proba.shape[1] != len(self.classes):
+                raise ValueError(f"Model returns {proba.shape[1]} classes, expected {len(self.classes)}")
+            best = proba.argmax(axis=1)
+            label[i:i + step], confidence[i:i + step] = best, proba[np.arange(len(best)), best]
+
+        slot = meta["slot"].to_numpy()
+        base = pd.Categorical.from_codes(meta["draft_base"].to_numpy(), categories=list("ACGTN"))
+        rows = pd.DataFrame({
+            "contig": pd.Categorical(meta["contig_name"]),
+            "position": meta["position_1based"].to_numpy(),
+            "assembly_position": meta["position_1based"].to_numpy(),
+            "slot": slot,
+            "draft_symbol": np.where(slot > 0, "-", base.astype(str)),
+            "predicted_label": pd.Categorical.from_codes(label, categories=list(self.classes)),
+            "confidence": confidence,
+            "error_proba": confidence,                               # name the shared dashboard code reads
+        })
+        rows["predicted_base"] = rows["predicted_label"]
+        return pd.concat([rows, pd.DataFrame(X, columns=list(feature_names))], axis=1)

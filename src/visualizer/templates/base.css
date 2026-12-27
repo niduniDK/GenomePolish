@@ -15,3 +15,18 @@
 .changes-seq .lab { color: var(--text-dim); }
 .pill { display: inline-block; padding: 2px 8px; border-radius: 10px; color: #0b1020; background: var(--s); white-space: nowrap; }
 .side .metric-value.text { font-size: 20px; line-height: 1.25; }
+/* ---- light mode ---- */
+:root {
+  color-scheme: light;
+  --bg: #f4f6fa; --panel: #ffffff; --panel-border: #d5dbe6;
+  --text: #1f2937; --text-dim: #5b6677;
+  --green: #1a9150; --cyan: #0b7da0; --amber: #b7791f;
+  --red: #d64545; --blue: #2b6cb0; --purple: #7c4dcc;
+}
+.brand-mark { color: #fff; }
+.base-cell.selected-base { box-shadow: inset 0 0 0 2px #1f2937, 0 0 0 2px var(--cyan); }
+.density-row canvas { background: #e8ecf3; }
+.pu-bq-bar-track { background: rgba(0, 0, 0, .08); }
+.pm-ins { border-right-color: #1f2937; }
+.changes-table tbody tr:hover, .changes-table tbody tr:focus { background: rgba(0, 0, 0, .05); }
+.changes-bar button[aria-pressed="true"] { color: #fff; }

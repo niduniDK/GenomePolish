@@ -21,8 +21,10 @@
     correct: "#5fb3ff",   // pushes toward correct
     gBase: "#57c785",
     aBase: "#f0a35c",
-    grid: "rgba(255,255,255,0.08)",
-    text: "#c9d3e0",
+    // grid: "rgba(255,255,255,0.08)",
+    // text: "#c9d3e0",
+    grid: "rgba(0,0,0,0.08)",
+    text: "#1f2937",
     bgPanel: "#161c2c",
   };
 
@@ -87,7 +89,8 @@
       xaxis: {
         range: [-maxAbs * 1.35, maxAbs * 1.35],
         zeroline: true,
-        zerolinecolor: "rgba(255,255,255,0.3)",
+        // zerolinecolor: "rgba(255,255,255,0.3)",
+        zerolinecolor: "rgba(0,0,0,0.35)",
         zerolinewidth: 1,
         gridcolor: COLORS.grid,
         showticklabels: true,

@@ -21,19 +21,27 @@
     correct: "#5fb3ff",   // pushes toward correct
     gBase: "#57c785",
     aBase: "#f0a35c",
-    // grid: "rgba(255,255,255,0.08)",
-    // text: "#c9d3e0",
-    grid: "rgba(0,0,0,0.08)",
-    text: "#1f2937",
     bgPanel: "#161c2c",
   };
 
   const PLOTLY_LAYOUT_BASE = {
     paper_bgcolor: "transparent",
     plot_bgcolor: "transparent",
-    font: { color: COLORS.text, family: "Inter, system-ui, sans-serif", size: 12 },
     margin: { l: 140, r: 30, t: 10, b: 30 },
   };
+
+  // Plotly cannot use CSS variables, so read their current values.
+  const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+  function applyChartTheme(containerId) {
+    const chart = document.getElementById(containerId);
+    if (!chart?.data) return;
+    Plotly.update(chart, { "textfont.color": cssVar("--text") }, {
+      "font.color": cssVar("--text"),
+      "xaxis.gridcolor": cssVar("--grid"),
+      "xaxis.zerolinecolor": cssVar("--zeroline"),
+    });
+  }
 
   const PLOTLY_CONFIG = {
     displayModeBar: false,
@@ -77,7 +85,7 @@
       marker: { color: colors },
       text: labels,
       textposition: "outside",
-      textfont: { color: COLORS.text, size: 11 },
+      textfont: { color: cssVar("--text"), size: 11 },
       hovertemplate: "%{y}<br>SHAP value: %{x:.3f}<extra></extra>",
     };
 
@@ -85,14 +93,14 @@
 
     const layout = {
       ...PLOTLY_LAYOUT_BASE,
+      font: { color: cssVar("--text"), family: "Inter, system-ui, sans-serif", size: 12 },
       height: Math.max(280, sorted.length * 42),
       xaxis: {
         range: [-maxAbs * 1.35, maxAbs * 1.35],
         zeroline: true,
-        // zerolinecolor: "rgba(255,255,255,0.3)",
-        zerolinecolor: "rgba(0,0,0,0.35)",
+        zerolinecolor: cssVar("--zeroline"),
         zerolinewidth: 1,
-        gridcolor: COLORS.grid,
+        gridcolor: cssVar("--grid"),
         showticklabels: true,
         title: { text: "SHAP contribution", font: { size: 11 } },
       },
@@ -448,6 +456,7 @@
   }
 
   global.PolishMLDash = {
+    applyChartTheme,
     renderShapChart,
     renderKernelShap,
     renderPileupTable,

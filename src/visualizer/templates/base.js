@@ -6,7 +6,7 @@
   const PAGE = 8;
 
   const STATUS = { g: "Corrected", v: "Corrected, worth verifying", r: "Needs review, not applied", y: "Uncertain, draft kept", c: "Checked, draft correct", n: "Not checked, reads agree" };
-  const TRACKS = [["Corrected", "#2ecc71"], ["To verify", "#38bdf8"], ["Needs review", "#ffa64d"], ["Checked, correct", "#a3b1c9"]];
+  const TRACKS = [["Corrected", "#2ecc71"], ["To verify", "#38bdf8"], ["Needs review", "#ffa64d"], ["Checked, correct", "#7d8ba6"]];
   const ACTION = {
     auto: ["g", "Corrected", "Applied automatically"],
     "auto (verify)": ["v", "Corrected, verify", "Applied, but among the calls most worth checking"],

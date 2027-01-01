@@ -48,7 +48,8 @@
     header.after(layout);
     layout.append(main, side);
     main.append(...rest);
-    side.append(cards);
+    side.setAttribute("aria-label", "Selected base");
+    side.append(make("h2", "side-title", "Selected base"), cards);
     // ["metric-decision", "metric-p-error", "metric-assembly-base", "metric-corrected-base"].forEach((id, i) => {
     //   const card = document.getElementById(id).parentElement;
     //   card.querySelector(".metric-index").textContent = i + 1;
@@ -175,6 +176,7 @@
        ["▶", () => view(lo + (hi - lo) / 2, hi - lo)],
        ["Reset", () => view(0, n)]].forEach(([text, action]) => {
         const b = make("button", "density-btn", text); b.type = "button"; b.onclick = action; head.append(b);
+        if (text === "◀" || text === "▶") b.setAttribute("aria-label", text === "◀" ? "Pan left" : "Pan right");
       });
       head.append(info);
       $("#density").append(head);
@@ -205,7 +207,7 @@
           const cv = make("canvas"); cv.width = W; cv.height = 18;
           const ctx = cv.getContext("2d");
           draws.push(() => {
-            ctx.fillStyle = "#6b7280"; ctx.fillRect(0, 0, W, 18);
+            ctx.clearRect(0, 0, W, 18);
             ctx.fillStyle = colour;
             if (c.tracks) { global.PolishMLBase.shade(cv, ctx, label, bins, lo, hi, c.length); return; }
             const px = W / (hi - lo);

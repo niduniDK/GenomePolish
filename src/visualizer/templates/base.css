@@ -1,17 +1,16 @@
 /* Base model only. */
-.st-v { --s: #38bdf8; } .st-c { --s: #a3b1c9; }
-.changes-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; font-size: 12px; }
-.changes-bar button { background: var(--panel); color: var(--cyan); border: 1px solid var(--panel-border); border-radius: 4px; padding: 5px 10px; cursor: pointer; font: inherit; }
-.changes-bar button[aria-pressed="true"] { background: var(--cyan); color: #0b1020; }
-.changes-bar button:disabled { opacity: .4; cursor: default; }
+.st-v { --s: #38bdf8; } .st-c { --s: #7d8ba6; }
+.changes-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+.changes-bar button[aria-pressed="true"] { background: var(--cyan); border-color: var(--cyan); color: var(--on-accent); font-weight: 600; }
 .changes-bar .grow { flex: 1; }
-.changes-table { width: 100%; border-collapse: collapse; font-size: 12px; }
-.changes-table th { text-align: left; color: var(--text-dim); font-weight: 500; padding: 6px 10px; }
-.changes-table td { padding: 6px 10px; border-top: 1px solid var(--panel-border); vertical-align: middle; }
+.changes-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.changes-table th { text-align: left; color: var(--text-dim); font-size: 12px; font-weight: 600; padding: 8px 12px; background: var(--raised); white-space: nowrap; }
+.changes-table td { padding: 10px 12px; border-top: 1px solid var(--panel-border); vertical-align: middle; }
 .changes-table tbody tr { cursor: pointer; }
-.changes-table tbody tr:hover, .changes-table tbody tr:focus { background: rgba(255, 255, 255, .05); }
-.changes-seq { font-family: ui-monospace, monospace; white-space: pre; line-height: 1.5; max-width: 340px; overflow-x: auto; }
+.changes-table tbody tr:hover, .changes-table tbody tr:focus-visible { background: var(--raised); }
+.changes-table tbody tr:focus-visible { outline-offset: -2px; }
+.changes-seq { font-family: var(--mono); white-space: pre; line-height: 1.5; max-width: 340px; overflow-x: auto; }
 .changes-seq .was { background: #ff6b6b; color: #111; } .changes-seq .now { background: #2ecc71; color: #111; }
 .changes-seq .lab { color: var(--text-dim); }
-.pill { display: inline-block; padding: 2px 8px; border-radius: 10px; color: #0b1020; background: var(--s); white-space: nowrap; }
-.side .metric-value.text { font-size: 20px; line-height: 1.25; }
+.pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; color: #0b1020; background: var(--s); white-space: nowrap; }
+.side .metric-value.text { font-size: 18px; }
